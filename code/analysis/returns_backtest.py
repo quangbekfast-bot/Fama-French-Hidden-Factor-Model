@@ -13,10 +13,13 @@ What it adds on top of the main script's single 10 bp return table:
   * the cost at which each rule stops beating equal weight (Sharpe basis)
   * paired t-statistic of the net return difference versus equal weight
 
-Cost convention (same as the main script): cost = bps/1e4 x sum_k |w_{k,t} - w_{k,t-1}|
-per period (a full switch from one factor to another trades 2 units), no cost for the
-first period. Optional: --drift measures turnover against weights that have drifted
-with returns, --entry-cost charges the initial purchase.
+Cost convention (DEFAULT = drift-adjusted): cost = bps/1e4 x sum_k |w_{k,t} - w~_{k,t-1}|
+per period, where w~ is last month's weights after they have drifted with that month's
+returns (a full switch from one factor to another trades 2 units) and the initial purchase
+is charged. The returns assume rebalancing to target weights every month, so this is the
+consistent way to price it, and it also charges equal weight for rebalancing.
+--buildlog-convention switches to the main script's simpler rule (compare with last month's
+TARGET weights, no entry cost), under which equal weight is free to hold.
 
 Run from the repository root:
 
@@ -134,8 +137,12 @@ def main():
                     help="existing walk_forward.csv from the main script; skips the HMM run")
     ap.add_argument("--costs", type=float, nargs="+", default=[0, 5, 10, 25, 50, 100],
                     help="one-way cost in bp per unit traded (0 = frictionless)")
-    ap.add_argument("--drift", action="store_true", help="turnover vs drifted weights")
-    ap.add_argument("--entry-cost", action="store_true", help="charge the first purchase")
+    ap.add_argument("--buildlog-convention", action="store_true",
+                    help="main script's cost rule: turnover vs last TARGET weights, no entry "
+                         "cost (equal weight then has zero turnover). Default: drift-adjusted "
+                         "turnover plus entry cost.")
+    ap.add_argument("--drift", action="store_true", help="(default; kept for old commands)")
+    ap.add_argument("--entry-cost", action="store_true", help="(default; kept for old commands)")
     # model settings = main script defaults
     ap.add_argument("--train-frac", type=float, default=0.5)
     ap.add_argument("--pi", choices=["uniform", "train"], default="uniform")
@@ -149,6 +156,7 @@ def main():
     ap.add_argument("--smoothing", type=float, default=0.5)
     ap.add_argument("--seed", type=int, default=348)
     args = ap.parse_args()
+    args.drift = args.entry_cost = not args.buildlog_convention
 
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -204,7 +212,7 @@ def main():
     pd.set_option("display.width", 220)
     pd.set_option("display.max_columns", 20)
     order = [k for k in rules]
-    cap = "with drift" if args.drift else "no drift (main-script convention)"
+    cap = "drift-adjusted" if args.drift else "build-log convention (vs last target weights)"
     print(f"\nTurnover: {cap}; entry cost {'charged' if args.entry_cost else 'not charged'}")
     print("\nSharpe ratio by rule and one-way cost (bp); 0 = frictionless:")
     print(summ.pivot(index="rule", columns="cost_bp", values="sharpe").loc[order].round(3))
